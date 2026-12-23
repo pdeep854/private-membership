@@ -412,30 +412,65 @@ class BandOkvs {
   }
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
-  // ARM64: scalar XOR over the active-band entries, returning a 128-bit result
-  // as uint8x16_t. Assumes V is a 128-bit (16-byte) type.
-  // wos-optimizer (Phase 7) will replace this with a vectorized NEON kernel.
+  // ARM64: NEON-vectorized XOR over active-band entries, returning a 128-bit
+  // result as uint8x16_t. Assumes V is a 128-bit (16-byte) type.
+  //
+  // NEON optimization (wos-optimizer): replaced scalar 64-bit accumulation
+  // (two __builtin_memcpy + two uint64_t XOR per active entry) with a single
+  // 128-bit vld1q_u8 / veorq_u8 per active entry.  Four independent
+  // accumulators are kept to allow OoO pipeline parallelism on the XOR-load
+  // dependency chain (each veorq_u8 depends only on its own acc lane, so the
+  // processor can issue all four simultaneously).
+  //
+  // Additional micro-opts vs the original scalar loop:
+  //   - __builtin_ctz() on each raw_band byte to skip to the next set bit in
+  //     O(popcount) rather than O(length) iterations.
+  //   - Early continue when a raw_band byte is 0 (skips the inner ctz loop
+  //     entirely for dense-zero bands).
   template<typename T, typename V>
   inline uint8x16_t DoXorNeon(int start, const T& raw_band,
                                const V* reduced_values, int length) {
-    uint64_t acc_lo = 0, acc_hi = 0;
     if (raw_band == 0) {
-      return vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(0), vcreate_u64(0)));
+      return vdupq_n_u8(0);
     }
-    for (int j = 0; j < length; ++j) {
-      uint8_t byte = *((const uint8_t*)(&raw_band) + (j / 8));
-      if ((byte >> (j % 8)) & 1) {
+
+    // Four independent 128-bit accumulators for OoO ILP.
+    uint8x16_t acc0 = vdupq_n_u8(0);
+    uint8x16_t acc1 = vdupq_n_u8(0);
+    uint8x16_t acc2 = vdupq_n_u8(0);
+    uint8x16_t acc3 = vdupq_n_u8(0);
+
+    const uint8_t* band_bytes =
+        reinterpret_cast<const uint8_t*>(&raw_band);
+    int num_bytes = (length + 7) / 8;
+
+    for (int k = 0; k < num_bytes; ++k) {
+      uint8_t byte = band_bytes[k];
+      if (byte == 0) continue;         // skip zero bytes in O(1)
+
+      int base_j = k * 8;
+      while (byte) {
+        int bit = __builtin_ctz(byte);  // position of lowest set bit
+        int j   = base_j + bit;
+        if (j >= length) break;
+
         const uint8_t* src =
             reinterpret_cast<const uint8_t*>(&reduced_values[start + j]);
-        uint64_t lo, hi;
-        __builtin_memcpy(&lo, src,     8);
-        __builtin_memcpy(&hi, src + 8, 8);
-        acc_lo ^= lo;
-        acc_hi ^= hi;
+
+        // Distribute across 4 independent accumulators so the CPU can
+        // pipeline 4 veorq_u8 / vld1q_u8 pairs simultaneously.
+        switch (j & 3) {
+          case 0: acc0 = veorq_u8(acc0, vld1q_u8(src)); break;
+          case 1: acc1 = veorq_u8(acc1, vld1q_u8(src)); break;
+          case 2: acc2 = veorq_u8(acc2, vld1q_u8(src)); break;
+          default: acc3 = veorq_u8(acc3, vld1q_u8(src)); break;
+        }
+        byte &= byte - 1;              // clear lowest set bit
       }
     }
-    return vreinterpretq_u8_u64(
-        vcombine_u64(vcreate_u64(acc_lo), vcreate_u64(acc_hi)));
+
+    // Merge 4 accumulators into one 128-bit result.
+    return veorq_u8(veorq_u8(acc0, acc1), veorq_u8(acc2, acc3));
   }
 
   template<typename T, typename V>
