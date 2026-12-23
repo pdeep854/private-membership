@@ -273,17 +273,21 @@ TEST(ClientTest, CheckPrivateKeyRelation) {
       response->private_key().response_key(), **response_context);
   ASSERT_TRUE(response_key.ok());
 
+  // SwitchModulusSelf is a non-template wrapper added by the
+  // com_github_google_shell.patch workaround for MSVC 14.51 C2660 on
+  // SwitchModulus template argument deduction.
   std::vector<Int> values = {0, 1, 2, 1, 0, 2};
   for (int i = 0; i < values.size(); ++i) {
     absl::StatusOr<rlwe::SymmetricRlweCiphertext<ModularInt>> ciphertext =
         EncryptSingleInt(**request_context, *request_key, values[i]);
     ASSERT_TRUE(ciphertext.ok()) << ciphertext.status();
     absl::StatusOr<rlwe::SymmetricRlweCiphertext<ModularInt>>
-        switched_ciphertext = ciphertext->SwitchModulus(
+        switched_ciphertext = ciphertext->SwitchModulusSelf(
             (*request_context)->GetNttParams(),
             (*response_context)->GetModulusParams(),
             (*response_context)->GetNttParams(),
-            (*response_context)->GetErrorParams(), (*response_context)->GetT());
+            (*response_context)->GetErrorParams(),
+            (*response_context)->GetT());
     ASSERT_TRUE(switched_ciphertext.ok()) << switched_ciphertext.status();
     absl::StatusOr<Int> decrypted = DecryptSingleInt(
         **response_context, *response_key, *switched_ciphertext);

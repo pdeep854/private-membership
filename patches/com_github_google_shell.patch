@@ -4,7 +4,7 @@ diff -urN shell_orig/shell_encryption/BUILD shell_mod/shell_encryption/BUILD
 @@ -12,8 +12,8 @@
  # See the License for the specific language governing permissions and
  # limitations under the License.
- 
+
 -load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 -load("@protobuf//bazel:proto_library.bzl", "proto_library")
 +load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
@@ -43,7 +43,7 @@ diff -urN shell_orig/shell_encryption/testing/BUILD shell_mod/shell_encryption/t
 @@ -12,7 +12,7 @@
  # See the License for the specific language governing permissions and
  # limitations under the License.
- 
+
 -load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 -load("@protobuf//bazel:proto_library.bzl", "proto_library")
 +load("@com_google_protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
@@ -81,12 +81,12 @@ diff -urN shell_orig/shell_encryption/rns/BUILD shell_mod/shell_encryption/rns/B
  load("@rules_cc//cc:cc_library.bzl", "cc_library")
  load("@rules_cc//cc:cc_test.bzl", "cc_test")
 -load("@protobuf//rust:defs.bzl", "rust_proto_library")
- 
+
  package(default_visibility = ["//visibility:public"])
 @@ -33,10 +32,5 @@
      deps = [":rns_serialization_proto"],
  )
- 
+
 -rust_proto_library(
 -    name = "rns_serialization_rust_proto",
 -    deps = [":rns_serialization_proto"],
@@ -95,3 +95,64 @@ diff -urN shell_orig/shell_encryption/rns/BUILD shell_mod/shell_encryption/rns/B
  # RNS integer.
  cc_library(
 
+diff -urN shell_orig/shell_encryption/symmetric_encryption.h shell_mod/shell_encryption/symmetric_encryption.h
+--- shell_orig/shell_encryption/symmetric_encryption.h	2026-06-23 00:00:00.000000000 +0000
++++ shell_mod/shell_encryption/symmetric_encryption.h	2026-06-23 00:00:00.000000000 +0000
+@@ -505,6 +505,57 @@
+
+     return output;
+   }
+
++  // ARM64/MSVC 14.51 workaround: SwitchModulus inlined for the same-type
++  // (ModularInt -> ModularInt) case without any template call.
++  //
++  // MSVC 14.51 performs an inverse typedef lookup on 'typename
++  // ModularIntQ::Params' (a non-deduced context per the standard) and
++  // "deduces" ModularIntQ as the canonical expanded form rather than the
++  // alias. The resulting deduction conflict with args 3-4 (which keep the
++  // alias form) causes C2660 even when an explicit template argument is
++  // supplied, and even when called from inside the class body. Inlining
++  // the body here avoids any template call and therefore sidesteps the
++  // bug entirely.
++  rlwe::StatusOr<SymmetricRlweCiphertext<ModularInt>> SwitchModulusSelf(
++      const NttParameters<ModularInt>* ntt_params_p,
++      const typename ModularInt::Params* modulus_params_q,
++      const NttParameters<ModularInt>* ntt_params_q,
++      const ErrorParams<ModularInt>* error_params_q, const Int& t) {
++    Int p = modulus_params_->modulus;
++    Int q = modulus_params_q->modulus;
++    if (p % t != q % t) {
++      return absl::InvalidArgumentError("p % t != q % t");
++    }
++    SymmetricRlweCiphertext<ModularInt> output(modulus_params_q,
++                                               error_params_q);
++    output.power_of_s_ = power_of_s_;
++    double modulus_ratio =
++        modulus_params_q->GetDouble(q) / modulus_params_->GetDouble(p);
++    output.error_ = modulus_ratio * error_ + error_params_q->B_scale();
++    output.c_.reserve(c_.size());
++    for (const Polynomial<ModularInt>& c_elem : c_) {
++      std::vector<ModularInt> coeffs_p =
++          c_elem.InverseNtt(ntt_params_p, modulus_params_);
++      std::vector<ModularInt> coeffs_q;
++      coeffs_q.reserve(coeffs_p.size());
++      for (const ModularInt& coeff_p : coeffs_p) {
++        Int int_p = coeff_p.ExportInt(modulus_params_);
++        Int int_q = static_cast<Int>(ModularInt::DivAndTruncate(
++            static_cast<BigInt>(int_p) * static_cast<BigInt>(q),
++            static_cast<BigInt>(p)));
++        Int delta = (int_p - int_q) % t;
++        int_q += delta;
++        if (delta >= (t >> 1)) { int_q += q - t; }
++        RLWE_ASSIGN_OR_RETURN(auto m_int_q,
++                              ModularInt::ImportInt(int_q, modulus_params_q));
++        coeffs_q.push_back(std::move(m_int_q));
++      }
++      output.c_.push_back(Polynomial<ModularInt>::ConvertToNtt(
++          std::move(coeffs_q), ntt_params_q, modulus_params_q));
++    }
++    return output;
++  }
++
+   // Given a ciphertext c encrypting a plaintext p(x) under secret key s(x),
+   // returns a ciphertext c' encrypting p(x^power) under the secret key

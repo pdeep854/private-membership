@@ -42,8 +42,8 @@ absl::StatusOr<PrngWithSeed> CreatePrngWithSeed() {
     return prng.status();
   }
   return PrngWithSeed{
-      .prng = *std::move(prng),
-      .seed = *std::move(seed),
+      *std::move(prng),
+      *std::move(seed),
   };
 }
 

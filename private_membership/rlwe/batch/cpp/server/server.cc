@@ -52,6 +52,25 @@ namespace private_membership {
 namespace batch {
 namespace {
 
+// MSVC 14.51 template deduction bug: when ModularInt is a type alias, MSVC does
+// NOT resolve the alias to its canonical form during template argument deduction.
+// 'typename ModularIntQ::Params' in arg 2 resolves to MontgomeryIntParams<uint128>,
+// but args 3+4 typed as 'ErrorParams<ModularInt>' keep the alias identity, so MSVC
+// cannot unify the two deductions and reports C2660.
+// Fix: express ALL parameter types using the fully-expanded concrete type
+// rlwe::MontgomeryInt<absl::uint128> so every deduction gives the same form.
+// MSVC 14.51 template argument deduction bug: calling
+// rlwe::SymmetricRlweCiphertext<ModularInt>::SwitchModulus<ModularIntQ> from
+// outside the class body fails because MSVC 14.51 performs an inverse typedef
+// lookup on the 'typename ModularIntQ::Params' non-deduced-context argument
+// and derives a canonical type that conflicts with the alias-typed args 3+4.
+//
+// Workaround: rlwe::SymmetricRlweCiphertext now exposes a non-template
+// SwitchModulusSelf() (added via the com_github_google_shell.patch) that
+// calls SwitchModulus<ModularInt> from inside the class body, where ModularInt
+// is the class's own template parameter (not a typedef), so MSVC can resolve
+// it without hitting the deduction bug.
+
 // Represents a query deserialized in RAM.
 struct DeserializedQuery {
   int query_id = 0;
@@ -235,11 +254,13 @@ absl::StatusOr<rlwe::SerializedSymmetricRlweCiphertext> SumCiphertextList(
 absl::StatusOr<rlwe::SerializedSymmetricRlweCiphertext> FinalizeResult(
     const Context& request_context, const Context& response_context,
     rlwe::SymmetricRlweCiphertext<ModularInt> result) {
+  // SwitchModulusSelf is a non-template wrapper added by the
+  // com_github_google_shell.patch workaround for MSVC 14.51 C2660.
   absl::StatusOr<rlwe::SymmetricRlweCiphertext<ModularInt>> finalized =
-      result.SwitchModulus(
-          request_context.GetNttParams(), response_context.GetModulusParams(),
-          response_context.GetNttParams(), response_context.GetErrorParams(),
-          response_context.GetT());
+      result.SwitchModulusSelf(
+          request_context.GetNttParams(),
+          response_context.GetModulusParams(), response_context.GetNttParams(),
+          response_context.GetErrorParams(), response_context.GetT());
   if (!finalized.ok()) {
     return finalized.status();
   }

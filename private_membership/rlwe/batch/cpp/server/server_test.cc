@@ -282,8 +282,8 @@ TEST_F(ServerTest, EncodingDatabases) {
       });
     }
     decoded_shards.push_back({
-        .shard_id = shard_index,
-        .buckets = decoded_buckets,
+        shard_index,
+        decoded_buckets,
     });
     ++index;
   }

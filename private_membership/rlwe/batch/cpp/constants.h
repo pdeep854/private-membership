@@ -15,6 +15,7 @@
 #ifndef PRIVATE_MEMBERSHIP_RLWE_BATCH_CPP_CONSTANTS_H_
 #define PRIVATE_MEMBERSHIP_RLWE_BATCH_CPP_CONSTANTS_H_
 
+#include "absl/numeric/int128.h"
 #include "shell_encryption/context.h"
 #include "shell_encryption/integral_types.h"
 #include "shell_encryption/montgomery.h"
@@ -23,7 +24,11 @@ namespace private_membership {
 namespace batch {
 
 using Int = rlwe::Uint128;
-using ModularInt = rlwe::MontgomeryInt<Int>;
+// Use absl::uint128 directly (not through rlwe::Uint128) so that
+// 'typename ModularInt::Params' resolves to MontgomeryIntParams<absl::uint128>
+// and MSVC 14.51 can unify it with args typed as ModularInt in template
+// deduction for rlwe::SymmetricRlweCiphertext::SwitchModulus.
+using ModularInt = rlwe::MontgomeryInt<absl::uint128>;
 using Context = rlwe::RlweContext<ModularInt>;
 
 }  // namespace batch
