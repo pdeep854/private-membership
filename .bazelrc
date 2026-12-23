@@ -1,11 +1,26 @@
 # ARM64 support
 build:arm64_windows --platforms=//platforms:arm64_windows
+# Stub SDKROOT so rules_swift swift_autoconfiguration can complete on this machine
+# (swiftc.exe stub is present but no real Swift SDK; the plist provides a dummy XCTEST_VERSION)
+build:arm64_windows --repo_env=SDKROOT=C:/src/wos-porter/private-membership/.copilot/swift_sdk/usr/lib/swift/windows/x86_64
+# Override the broken rules_swift local_config (arch undefined bug) with a no-op stub
+build:arm64_windows --override_repository=rules_swift++non_module_deps+build_bazel_rules_swift_local_config=C:/src/wos-porter/private-membership/.copilot/swift_stub_repo
+# gflags ARM64 Windows fix: handled via local_path_override in MODULE.bazel
+# (gflags.bzl patched to add arm64_windows config_setting with -DOS_WINDOWS)
+# Designated initializers in context.cc and server.cc fixed to use C++17-compatible
+# positional aggregate initialization (ARM64 fix applied to source files directly)
 
-build --copt=-fno-asynchronous-unwind-tables
-build --linkopt=-fno-asynchronous-unwind-tables
-build --copt=-Wa,--gsframe=no
-build --copt=-fno-lto
-build --cxxopt=-fno-lto
-build --linkopt=-fno-lto
+# Enable per-host-OS config selection (loads build:linux on Linux, build:windows on Windows)
+build --enable_platform_specific_config
+
+# GCC/Clang-only flags: only apply on Linux hosts
+build:linux --copt=-fno-asynchronous-unwind-tables
+build:linux --linkopt=-fno-asynchronous-unwind-tables
+build:linux --copt=-Wa,--gsframe=no
+build:linux --copt=-fno-lto
+build:linux --cxxopt=-fno-lto
+build:linux --linkopt=-fno-lto
+
+# Platform-neutral Bazel feature flags (apply everywhere)
 build --features=-lto
 build --features=-ipo

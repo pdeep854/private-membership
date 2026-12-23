@@ -1,0 +1,55 @@
+--- a/BUILD
++++ b/BUILD
+@@ -9,6 +9,13 @@ config_setting(
+     name = "x64_windows",
+     values = {"cpu": "x64_windows"},
+ )
+
++config_setting(
++    name = "arm64_windows",
++    constraint_values = [
++        "@platforms//cpu:aarch64",
++        "@platforms//os:windows",
++    ],
++)
++
+ load(":bazel/gflags.bzl", "gflags_sources", "gflags_library")
+
+--- a/bazel/gflags.bzl
++++ b/bazel/gflags.bzl
+@@ -53,8 +53,12 @@ def gflags_sources(namespace=["google", "gflags"]):
+     ] + select({
+         "//:x64_windows": [
+             "src/windows_port.cc",
+             "src/windows_port.h",
+         ],
++        "//:arm64_windows": [
++            "src/windows_port.cc",
++            "src/windows_port.h",
++        ],
+         "//conditions:default": [],
+     })
+     return [hdrs, srcs]
+@@ -78,10 +82,13 @@ def gflags_library(hdrs=[], srcs=[], threads=1):
+     ] + select({
+         "//:x64_windows": [
+             "-DOS_WINDOWS",
+         ],
++        "//:arm64_windows": [
++            "-DOS_WINDOWS",
++        ],
+         "//conditions:default": [
+             "-DHAVE_UNISTD_H",
+             "-DHAVE_FNMATCH_H",
+             "-DHAVE_PTHREAD",
+         ],
+     })
+     linkopts = []
+ @@ -89,6 +96,7 @@ def gflags_library(hdrs=[], srcs=[], threads=1):
+     if threads:
+         linkopts += select({
+             "//:x64_windows": [],
++            "//:arm64_windows": [],
+             "//conditions:default": ["-lpthread"],
+         })
+     else:

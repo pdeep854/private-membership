@@ -60,11 +60,13 @@ CreateRlweRequestContext(const Parameters& parameters) {
   if (!modulus.ok()) {
     return modulus.status();
   }
+  // Note: positional aggregate initialization used for C++17 compatibility
+  // (fields in order: modulus, log_n, log_t, variance)
   return rlwe::RlweContext<ModularInt>::Create(
-      {.modulus = *std::move(modulus),
-       .log_n = static_cast<size_t>(crypto_parameters.log_degree()),
-       .log_t = static_cast<size_t>(crypto_parameters.log_t()),
-       .variance = static_cast<size_t>(crypto_parameters.variance())});
+      {*std::move(modulus),
+       static_cast<size_t>(crypto_parameters.log_degree()),
+       static_cast<size_t>(crypto_parameters.log_t()),
+       static_cast<size_t>(crypto_parameters.variance())});
 }
 
 absl::StatusOr<std::unique_ptr<const rlwe::RlweContext<ModularInt>>>
@@ -75,11 +77,12 @@ CreateRlweResponseContext(const Parameters& parameters) {
   if (!modulus.ok()) {
     return modulus.status();
   }
+  // Note: positional aggregate initialization used for C++17 compatibility
   return rlwe::RlweContext<ModularInt>::Create(
-      {.modulus = *std::move(modulus),
-       .log_n = static_cast<size_t>(crypto_parameters.log_degree()),
-       .log_t = static_cast<size_t>(crypto_parameters.log_t()),
-       .variance = static_cast<size_t>(crypto_parameters.variance())});
+      {*std::move(modulus),
+       static_cast<size_t>(crypto_parameters.log_degree()),
+       static_cast<size_t>(crypto_parameters.log_t()),
+       static_cast<size_t>(crypto_parameters.variance())});
 }
 
 }  // namespace batch

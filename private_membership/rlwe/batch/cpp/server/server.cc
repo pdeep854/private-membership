@@ -166,10 +166,8 @@ absl::StatusOr<Bucket> DeserializeRawBucket(
     return encoded_polynomials.status();
   }
 
-  Bucket bucket = {
-      .id = raw_bucket.bucket_id(),
-      .contents = *std::move(encoded_polynomials),
-  };
+  // Note: positional aggregate initialization used for C++17 compatibility
+  Bucket bucket = {raw_bucket.bucket_id(), *std::move(encoded_polynomials)};
   return bucket;
 }
 
@@ -280,11 +278,9 @@ SeparateQueries(
     std::move(it, it + ciphertexts_per_query,
               std::back_inserter(query_ciphertexts));
     int shard_id = query_metadata.shard_id();
-    queries[shard_id].push_back({
-        .query_id = query_metadata.query_id(),
-        .shard_id = shard_id,
-        .ciphertexts = std::move(query_ciphertexts),
-    });
+    // Note: positional aggregate initialization used for C++17 compatibility
+    queries[shard_id].push_back(
+        {query_metadata.query_id(), shard_id, std::move(query_ciphertexts)});
     it += ciphertexts_per_query;
   }
   return queries;
@@ -340,7 +336,7 @@ absl::StatusOr<absl::flat_hash_map<int, Shard>> DeserializeDatabase(
         deserialized_shard.width = entire_bucket->size();
       }
       deserialized_shard.buckets.push_back(
-          {.id = bucket_id, .contents = *std::move(entire_bucket)});
+          {bucket_id, *std::move(entire_bucket)});
     }
   }
   return database;
