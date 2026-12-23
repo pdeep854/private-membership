@@ -39,11 +39,27 @@ inline Gf128 SquareN(Gf128 x, int n) {
 
 Gf128::Gf128(absl::string_view bytes) {
   if (bytes.size() >= 16) {
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
     value_ = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes.data()));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    // ARM64: unaligned 128-bit load via uint8x16_t, reinterpret as uint64x2_t.
+    value_ = vreinterpretq_u64_u8(
+        vld1q_u8(reinterpret_cast<const uint8_t*>(bytes.data())));
+#else
+    // Portable C++ fallback: copy 16 bytes into the two 64-bit words.
+    std::memcpy(&value_, bytes.data(), 16);
+#endif
   } else {
     std::array<uint8_t, 16> buf = {0};
     std::memcpy(buf.data(), bytes.data(), bytes.size());
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
     value_ = _mm_loadu_si128(reinterpret_cast<const __m128i*>(buf.data()));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    // ARM64: load from zero-padded buffer.
+    value_ = vreinterpretq_u64_u8(vld1q_u8(buf.data()));
+#else
+    std::memcpy(&value_, buf.data(), 16);
+#endif
   }
 }
 

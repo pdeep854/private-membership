@@ -15,9 +15,14 @@
 #ifndef PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_POLYNOMIAL_OKVS_H_
 #define PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_POLYNOMIAL_OKVS_H_
 
-#include <immintrin.h>
+// ARM64 porting: include arch-specific SIMD headers.
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+#  include <immintrin.h>
+#  include <wmmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#  include <arm_neon.h>
+#endif
 #include <openssl/sha.h>
-#include <wmmintrin.h>
 
 #include <algorithm>
 #include <array>
@@ -80,6 +85,13 @@ inline void AddInPlace(Value& dst, const Value& src) {
       _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_ptr + i),
                        _mm_xor_si128(v_dst, v_src));
     }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    // ARM64: 16-byte XOR using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+    for (; i + 16 <= sz; i += 16) {
+      uint8x16_t v_dst = vld1q_u8(dst_ptr + i);
+      uint8x16_t v_src = vld1q_u8(src_ptr + i);
+      vst1q_u8(dst_ptr + i, veorq_u8(v_dst, v_src));
+    }
 #endif
     for (; i + 8 <= sz; i += 8) {
       *reinterpret_cast<uint64_t*>(dst_ptr + i) ^=
@@ -125,10 +137,24 @@ inline Value MultiplyByScalar(const Value& v, Gf128 scalar) {
 
     uint8_t* ptr = result.data();
     for (size_t c = 0; c < num_chunks; ++c) {
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
       __m128i word =
           _mm_loadu_si128(reinterpret_cast<const __m128i*>(ptr + c * 16));
       __m128i prod = (Gf128(word) * scalar).to_m128i();
       _mm_storeu_si128(reinterpret_cast<__m128i*>(ptr + c * 16), prod);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+      // ARM64: load 128-bit chunk, GF-multiply, store result.
+      uint64x2_t word = vreinterpretq_u64_u8(vld1q_u8(ptr + c * 16));
+      uint64x2_t prod = (Gf128(word) * scalar).to_uint64x2();
+      vst1q_u8(ptr + c * 16, vreinterpretq_u8_u64(prod));
+#else
+      // Portable fallback: GF-multiply each 16-byte chunk via Gf128.
+      Gf128 word(absl::string_view(
+          reinterpret_cast<const char*>(ptr + c * 16), 16));
+      Gf128 prod = word * scalar;
+      std::array<uint8_t, 16> arr = prod.ToByteArray();
+      std::memcpy(ptr + c * 16, arr.data(), 16);
+#endif
     }
     return result;
   } else {
@@ -343,6 +369,7 @@ class PolynomialOkvs : public Okvs<Key, Value> {
         const uint8_t* coeff_ptr =
             reinterpret_cast<const uint8_t*>(table[k].data());
         for (size_t c = 0; c < num_chunks; ++c) {
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
           __m128i word = _mm_loadu_si128(
               reinterpret_cast<const __m128i*>(acc_ptr + c * 16));
           __m128i prod = (Gf128(word) * x).to_m128i();
@@ -350,6 +377,24 @@ class PolynomialOkvs : public Okvs<Key, Value> {
               reinterpret_cast<const __m128i*>(coeff_ptr + c * 16));
           _mm_storeu_si128(reinterpret_cast<__m128i*>(acc_ptr + c * 16),
                            _mm_xor_si128(prod, coeff));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+          // ARM64: load, GF-multiply, XOR with coefficient, store.
+          uint64x2_t word = vreinterpretq_u64_u8(vld1q_u8(acc_ptr + c * 16));
+          uint64x2_t prod = (Gf128(word) * x).to_uint64x2();
+          uint64x2_t coeff = vreinterpretq_u64_u8(
+              vld1q_u8(coeff_ptr + c * 16));
+          vst1q_u8(acc_ptr + c * 16,
+                   vreinterpretq_u8_u64(veorq_u64(prod, coeff)));
+#else
+          // Portable fallback.
+          Gf128 word(absl::string_view(
+              reinterpret_cast<const char*>(acc_ptr + c * 16), 16));
+          Gf128 coeff(absl::string_view(
+              reinterpret_cast<const char*>(coeff_ptr + c * 16), 16));
+          Gf128 result = (word * x) ^ coeff;
+          std::array<uint8_t, 16> arr = result.ToByteArray();
+          std::memcpy(acc_ptr + c * 16, arr.data(), 16);
+#endif
         }
       }
       return acc;
@@ -436,6 +481,7 @@ class PolynomialOkvs : public Okvs<Key, Value> {
           const uint8_t* src_ptr =
               reinterpret_cast<const uint8_t*>(ys[i].data());
           for (size_t c = 0; c < num_chunks; ++c) {
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
             __m128i word = _mm_loadu_si128(
                 reinterpret_cast<const __m128i*>(src_ptr + c * 16));
             __m128i prod = (Gf128(word) * weight).to_m128i();
@@ -443,6 +489,26 @@ class PolynomialOkvs : public Okvs<Key, Value> {
                 reinterpret_cast<const __m128i*>(dst_ptr + c * 16));
             _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_ptr + c * 16),
                              _mm_xor_si128(existing, prod));
+#elif defined(__aarch64__) || defined(_M_ARM64)
+            // ARM64: load source and destination chunks, GF-multiply, XOR-accumulate.
+            uint64x2_t word = vreinterpretq_u64_u8(
+                vld1q_u8(src_ptr + c * 16));
+            uint64x2_t prod = (Gf128(word) * weight).to_uint64x2();
+            uint64x2_t existing = vreinterpretq_u64_u8(
+                vld1q_u8(dst_ptr + c * 16));
+            vst1q_u8(dst_ptr + c * 16,
+                     vreinterpretq_u8_u64(veorq_u64(existing, prod)));
+#else
+            // Portable fallback.
+            Gf128 word(absl::string_view(
+                reinterpret_cast<const char*>(src_ptr + c * 16), 16));
+            Gf128 prod = word * weight;
+            Gf128 existing(absl::string_view(
+                reinterpret_cast<const char*>(dst_ptr + c * 16), 16));
+            Gf128 updated = existing ^ prod;
+            std::array<uint8_t, 16> arr = updated.ToByteArray();
+            std::memcpy(dst_ptr + c * 16, arr.data(), 16);
+#endif
           }
         } else {
           Value term = internal::MultiplyByScalar(ys[i], weight);

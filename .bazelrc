@@ -1,3 +1,6 @@
+# ARM64 support
+build:arm64_windows --platforms=//platforms:arm64_windows
+
 build --copt=-fno-asynchronous-unwind-tables
 build --linkopt=-fno-asynchronous-unwind-tables
 build --copt=-Wa,--gsframe=no

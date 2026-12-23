@@ -1,4 +1,5 @@
-[build]
+# ARM64 support: target-cpu=native scoped to x86_64 only
+[target.x86_64-pc-windows-msvc]
 rustflags = [
   "-C",
   "target-cpu=native",

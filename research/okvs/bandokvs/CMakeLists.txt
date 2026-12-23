@@ -8,6 +8,9 @@ target_link_libraries(bandokvs oc::libOTe)
 
 if (APPLE)
     target_compile_options(bandokvs PUBLIC "-std=c++17")
+elseif (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
+    # ARM64 support: omit -march=native; use armv8-a+crypto for PMULL
+    target_compile_options(bandokvs PUBLIC -g -std=c++17 -O3 -march=armv8-a+crypto)
 else ()
     target_compile_options(bandokvs PUBLIC -g -std=c++17 -O3 -march=native)
 endif ()

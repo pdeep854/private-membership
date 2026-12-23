@@ -1,0 +1,8 @@
+{
+    "indentStyle":  "space",
+    "indentSize":  "4",
+    "lineEnding":  "LF",
+    "clangFormatPresent":  false,
+    "commitConvention":  "imperative",
+    "commitSample":  "Merge pull request #26 from google/update-from-g3"
+}

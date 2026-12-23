@@ -15,9 +15,14 @@
 #ifndef PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_RANDOM_BAND_OKVS_H_
 #define PRIVATE_MEMBERSHIP_RESEARCH_ORAM_OKVS_OKVS_RANDOM_BAND_OKVS_H_
 
-#include <immintrin.h>
+// ARM64 porting: include arch-specific SIMD headers.
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+#  include <immintrin.h>
+#  include <wmmintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#  include <arm_neon.h>
+#endif
 #include <openssl/sha.h>
-#include <wmmintrin.h>
 
 #include <algorithm>
 #include <array>
@@ -231,6 +236,13 @@ struct ValueTraits<std::array<uint8_t, N>> {
       _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i),
                        _mm_xor_si128(v_dst, v_src));
     }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    // ARM64: 16-byte XOR using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+    for (; i + 16 <= N; i += 16) {
+      uint8x16_t v_dst = vld1q_u8(dst + i);
+      uint8x16_t v_src = vld1q_u8(src + i);
+      vst1q_u8(dst + i, veorq_u8(v_dst, v_src));
+    }
 #endif
     for (; i + 8 <= N; i += 8) {
       *reinterpret_cast<uint64_t*>(dst + i) ^=
@@ -292,6 +304,13 @@ struct ValueTraits<std::vector<uint8_t>> {
           _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
       _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i),
                        _mm_xor_si128(v_dst, v_src));
+    }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    // ARM64: 16-byte XOR using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+    for (; i + 16 <= sz; i += 16) {
+      uint8x16_t v_dst = vld1q_u8(dst + i);
+      uint8x16_t v_src = vld1q_u8(src + i);
+      vst1q_u8(dst + i, veorq_u8(v_dst, v_src));
     }
 #endif
     for (; i + 8 <= sz; i += 8) {
@@ -595,6 +614,18 @@ class RandomBandOkvs : public Okvs<Key, Value> {
               acc, _mm_loadu_si128(reinterpret_cast<const __m128i*>(src)));
         }
         _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_ptr + offset), acc);
+      }
+#elif defined(__aarch64__) || defined(_M_ARM64)
+      // ARM64: 16-byte XOR accumulation using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+      for (; offset + 16 <= sz; offset += 16) {
+        uint8x16_t acc = vdupq_n_u8(0);
+        for (size_t i = 0; i < num_active; ++i) {
+          const uint8_t* src = reinterpret_cast<const uint8_t*>(
+                                   table[active_indices[i]].data()) +
+                               offset;
+          acc = veorq_u8(acc, vld1q_u8(src));
+        }
+        vst1q_u8(dst_ptr + offset, acc);
       }
 #endif
       for (; offset + 8 <= sz; offset += 8) {

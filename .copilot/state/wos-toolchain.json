@@ -1,0 +1,13 @@
+{
+  "hostArch": "AMD64",
+  "vsPath": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community",
+  "msvcVer": "14.51.36231",
+  "cl": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\arm64\\cl.exe",
+  "clExists": true,
+  "msbuild": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe",
+  "msbuildExists": true,
+  "dumpbin": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\arm64\\dumpbin.exe",
+  "dumpbinExists": true,
+  "vcvars": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvarsamd64_arm64.bat",
+  "vcvarsExists": true
+}

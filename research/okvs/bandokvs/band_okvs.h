@@ -4,7 +4,12 @@
 #define OC_ENALBE_AESNI
 
 #include "cryptoTools/Crypto/PRNG.h"
-#include <immintrin.h>
+// ARM64 porting: include arch-specific SIMD headers.
+#if defined(__AVX512F__) || defined(_M_X64) || defined(_M_AMD64) || defined(__x86_64__)
+#  include <immintrin.h>
+#elif defined(__aarch64__) || defined(_M_ARM64)
+#  include <arm_neon.h>
+#endif
 
 #include <cassert>
 #include <string>
@@ -302,10 +307,21 @@ class BandOkvs {
     int n = num_eqns_;
     for (int i = 0; i < n; ++i) {
       int band_start = bands[i].BandStart();
+#if defined(__AVX512F__)
       __m512i res = DoXor(band_start, bands[i].RawBand(), okvs, band_length_);
       __m128i res2 = DoXor512(res);
-
-      _mm_storeu_si128((__m128i * ) & out[bands[i].Index()], res2);
+      _mm_storeu_si128((__m128i*) &out[bands[i].Index()], res2);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+      // ARM64: scalar fallback for band decode.
+      // wos-optimizer (Phase 7) will hand-port the AVX-512 XOR kernel with NEON.
+      uint8x16_t res2 = DoXorNeon(band_start, bands[i].RawBand(),
+                                  okvs, band_length_);
+      vst1q_u8(reinterpret_cast<uint8_t*>(&out[bands[i].Index()]), res2);
+#else
+      // Portable C++ scalar fallback.
+      DoXorScalar(band_start, bands[i].RawBand(), okvs, band_length_,
+                  &out[bands[i].Index()]);
+#endif
     }
   }
 
@@ -324,6 +340,8 @@ class BandOkvs {
     //free(bands);
   }
 
+#if defined(__AVX512F__)
+  // x86 AVX-512 lookup table: maps 4-bit nibble to 8-bit mask for masked loads.
   inline static constexpr __mmask8
   table_[16] = {
     0,
@@ -356,7 +374,7 @@ class BandOkvs {
 
 #pragma GCC unroll 8
     for (int j = 0, k = 0; j < length; j += 8, k++) {
-      uint8_t raw_band_mask = *((uint8_t * )(&raw_band) + k);
+      uint8_t raw_band_mask = *((uint8_t*)(&raw_band) + k);
 
       __mmask8 mask = table_[raw_band_mask & 0b1111];
       res = _mm512_xor_epi64(
@@ -389,10 +407,86 @@ class BandOkvs {
       }
       __m512i res = DoXor(i, reduced_matrix[i], reduced_values, band_length_);
       __m128i res2 = DoXor512(res);
-
-      _mm_storeu_si128((__m128i * ) & reduced_values[i], res2);
+      _mm_storeu_si128((__m128i*) &reduced_values[i], res2);
     }
   }
+
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  // ARM64: scalar XOR over the active-band entries, returning a 128-bit result
+  // as uint8x16_t. Assumes V is a 128-bit (16-byte) type.
+  // wos-optimizer (Phase 7) will replace this with a vectorized NEON kernel.
+  template<typename T, typename V>
+  inline uint8x16_t DoXorNeon(int start, const T& raw_band,
+                               const V* reduced_values, int length) {
+    uint64_t acc_lo = 0, acc_hi = 0;
+    if (raw_band == 0) {
+      return vreinterpretq_u8_u64(vcombine_u64(vcreate_u64(0), vcreate_u64(0)));
+    }
+    for (int j = 0; j < length; ++j) {
+      uint8_t byte = *((const uint8_t*)(&raw_band) + (j / 8));
+      if ((byte >> (j % 8)) & 1) {
+        const uint8_t* src =
+            reinterpret_cast<const uint8_t*>(&reduced_values[start + j]);
+        uint64_t lo, hi;
+        __builtin_memcpy(&lo, src,     8);
+        __builtin_memcpy(&hi, src + 8, 8);
+        acc_lo ^= lo;
+        acc_hi ^= hi;
+      }
+    }
+    return vreinterpretq_u8_u64(
+        vcombine_u64(vcreate_u64(acc_lo), vcreate_u64(acc_hi)));
+  }
+
+  template<typename T, typename V>
+  void Solve(const T* reduced_matrix, V* reduced_values) {
+    for (int i = num_vars_ - 1; i >= 0; --i) {
+      if (reduced_matrix[i] == 0) {
+        continue;
+      }
+      uint8x16_t res = DoXorNeon(i, reduced_matrix[i], reduced_values,
+                                 band_length_);
+      vst1q_u8(reinterpret_cast<uint8_t*>(&reduced_values[i]), res);
+    }
+  }
+
+#else
+  // Portable C++ scalar fallback.
+  template<typename T, typename V>
+  inline void DoXorScalar(int start, const T& raw_band,
+                          const V* reduced_values, int length, V* out) {
+    uint64_t acc_lo = 0, acc_hi = 0;
+    if (raw_band == 0) {
+      __builtin_memset(out, 0, 16);
+      return;
+    }
+    for (int j = 0; j < length; ++j) {
+      uint8_t byte = *((const uint8_t*)(&raw_band) + (j / 8));
+      if ((byte >> (j % 8)) & 1) {
+        const uint8_t* src =
+            reinterpret_cast<const uint8_t*>(&reduced_values[start + j]);
+        uint64_t lo, hi;
+        __builtin_memcpy(&lo, src,     8);
+        __builtin_memcpy(&hi, src + 8, 8);
+        acc_lo ^= lo;
+        acc_hi ^= hi;
+      }
+    }
+    __builtin_memcpy(reinterpret_cast<uint8_t*>(out),     &acc_lo, 8);
+    __builtin_memcpy(reinterpret_cast<uint8_t*>(out) + 8, &acc_hi, 8);
+  }
+
+  template<typename T, typename V>
+  void Solve(const T* reduced_matrix, V* reduced_values) {
+    for (int i = num_vars_ - 1; i >= 0; --i) {
+      if (reduced_matrix[i] == 0) {
+        continue;
+      }
+      DoXorScalar(i, reduced_matrix[i], reduced_values, band_length_,
+                  &reduced_values[i]);
+    }
+  }
+#endif  // architecture guard
 
   int num_eqns_ = 0;
   int num_vars_ = 0;
