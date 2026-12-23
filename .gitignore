@@ -1,2 +1,6 @@
 .DS_Store
 bazel-*
+# Builder agent patch artifacts
+arm64-build-fixes.patch
+arm64-patches/
+
