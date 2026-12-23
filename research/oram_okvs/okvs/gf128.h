@@ -397,27 +397,37 @@ inline Gf128 Gf128::operator*(const Gf128& other) const {
     return Gf128(mul256_low);
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
-    // ARM64: carry-less multiply using vmull_p64 (ARMv8 Crypto Extension).
-    // The algorithm is identical to the x86 path; __m128i -> uint64x2_t,
-    // _mm_clmulepi64_si128 -> vmull_p64 + vreinterpretq_u64_p128,
-    // _mm_xor_si128 -> veorq_u64,
-    // _mm_srli_si128(v,8) -> vcombine_u64(vget_high_u64(v), vcreate_u64(0)),
-    // _mm_slli_si128(v,8) -> vcombine_u64(vcreate_u64(0), vget_low_u64(v)).
+    // ARM64: carry-less multiply using vmull_p64 / vmull_high_p64
+    // (ARMv8 PMULL extension, unconditionally available on Windows ARM64).
+    //
+    // NEON optimization (wos-optimizer):
+    //   - Replaced (poly64_t)vgetq_lane_u64() C-casts with
+    //     vreinterpret_p64_u64(vget_{low,high}_u64()). MSVC ARM64 requires a
+    //     compile-time constant lane index for vgetq_lane_u64; vget_low/high
+    //     avoid this constraint. vmull_p64 takes poly64x1_t (__n64), not the
+    //     scalar poly64_t (uint64_t).
+    //   - Used vmull_high_p64 for the (lane1 × lane1) multiply, saving
+    //     2 lane-extraction calls vs the generic lambda path.
+    //   - Algorithm is identical to x86: 4 carry-less multiplies + Montgomery
+    //     reduction with the GF(2^128) polynomial x^128+x^7+x^2+x+1 (0x87).
     const uint64x2_t a = value_;
     const uint64x2_t b = other.value_;
 
-    // Helper: clmul of selected 64-bit lanes, result as uint64x2_t.
-    // imm: 0x00=low*low, 0x01=low*high, 0x10=high*low, 0x11=high*high
-    auto clmul = [](uint64x2_t x, uint64x2_t y, int la, int lb) -> uint64x2_t {
-        poly64_t xa = (poly64_t)vgetq_lane_u64(x, la);
-        poly64_t yb = (poly64_t)vgetq_lane_u64(y, lb);
-        return vreinterpretq_u64_p128(vmull_p64(xa, yb));
-    };
-
-    uint64x2_t mul256_high = clmul(a, b, 1, 1);  // 0x11
-    uint64x2_t mul256_low  = clmul(a, b, 0, 0);  // 0x00
-    uint64x2_t mul256_mid1 = clmul(a, b, 0, 1);  // 0x01
-    uint64x2_t mul256_mid2 = clmul(a, b, 1, 0);  // 0x10
+    // hi*hi: vmull_high_p64 operates on lane-1 of both inputs in one instruction.
+    uint64x2_t mul256_high = vreinterpretq_u64_p128(
+        vmull_high_p64(vreinterpretq_p64_u64(a), vreinterpretq_p64_u64(b)));
+    // lo*lo
+    uint64x2_t mul256_low = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_low_u64(a)),
+        vreinterpret_p64_u64(vget_low_u64(b))));
+    // lo*hi
+    uint64x2_t mul256_mid1 = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_low_u64(a)),
+        vreinterpret_p64_u64(vget_high_u64(b))));
+    // hi*lo
+    uint64x2_t mul256_mid2 = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_high_u64(a)),
+        vreinterpret_p64_u64(vget_low_u64(b))));
 
     uint64x2_t mul256_mid = veorq_u64(mul256_mid1, mul256_mid2);
 
@@ -431,18 +441,20 @@ inline Gf128 Gf128::operator*(const Gf128& other) const {
     mul256_high = veorq_u64(mul256_high, mid_srl8);
     mul256_low  = veorq_u64(mul256_low,  mid_sll8);
 
-    // modulus vector: low lane = kModulus, high lane = 0
-    uint64x2_t modulus = vcombine_u64(vcreate_u64(kModulus), vcreate_u64(0));
+    // modulus poly: low lane = kModulus, high lane = 0
+    poly64x1_t mod_p64 = vreinterpret_p64_u64(vcreate_u64(kModulus));
 
     // Reduce w.r.t. high 64 bits of mul256_high (lane 1)
-    uint64x2_t tmp = clmul(mul256_high, modulus, 1, 0);
+    uint64x2_t tmp = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_high_u64(mul256_high)), mod_p64));
     mul256_low  = veorq_u64(mul256_low,
                              vcombine_u64(vcreate_u64(0), vget_low_u64(tmp)));
     mul256_high = veorq_u64(mul256_high,
                              vcombine_u64(vget_high_u64(tmp), vcreate_u64(0)));
 
     // Reduce w.r.t. low 64 bits of mul256_high (lane 0)
-    tmp        = clmul(mul256_high, modulus, 0, 0);
+    tmp = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_low_u64(mul256_high)), mod_p64));
     mul256_low = veorq_u64(mul256_low, tmp);
 
     return Gf128(mul256_low);
@@ -518,32 +530,38 @@ inline Gf128 Gf128::Square() const {
     return Gf128(mul256_low);
 
 #elif defined(__aarch64__) || defined(_M_ARM64)
-    // ARM64: squaring via vmull_p64. In GF(2)[x], squaring has no cross terms.
+    // ARM64: squaring via vmull_p64 / vmull_high_p64.
+    // In GF(2)[x], (a1*x^64 + a0)^2 = a1^2*x^128 + a0^2 (no cross terms).
+    //
+    // NEON optimization (wos-optimizer):
+    //   - Fixed poly64_t (scalar) casts: MSVC ARM64 vmull_p64 takes poly64x1_t
+    //     (__n64 register type), not poly64_t (scalar uint64_t).
+    //   - Used vmull_high_p64 for hi*hi, saving 2 lane-extraction calls.
+    //   - Used vget_low_u64/vget_high_u64 instead of vgetq_lane_u64(v, N)
+    //     to avoid MSVC C2057 (constant-index constraint on lane intrinsics).
     const uint64x2_t a = value_;
 
-    auto clmul = [](uint64x2_t x, int la, int lb) -> uint64x2_t {
-        poly64_t xa = (poly64_t)vgetq_lane_u64(x, la);
-        poly64_t xb = (poly64_t)vgetq_lane_u64(x, lb);
-        return vreinterpretq_u64_p128(vmull_p64(xa, xb));
-    };
+    // hi*hi: vmull_high_p64 operates on lane-1 of both inputs in one instruction.
+    uint64x2_t mul256_high = vreinterpretq_u64_p128(
+        vmull_high_p64(vreinterpretq_p64_u64(a), vreinterpretq_p64_u64(a)));
+    // lo*lo
+    poly64x1_t a_lo = vreinterpret_p64_u64(vget_low_u64(a));
+    uint64x2_t mul256_low = vreinterpretq_u64_p128(vmull_p64(a_lo, a_lo));
 
-    uint64x2_t mul256_high = clmul(a, 1, 1);
-    uint64x2_t mul256_low  = clmul(a, 0, 0);
-    uint64x2_t modulus = vcombine_u64(vcreate_u64(kModulus), vcreate_u64(0));
+    // modulus poly: low lane = kModulus
+    poly64x1_t mod_p64 = vreinterpret_p64_u64(vcreate_u64(kModulus));
 
-    // Reduce w.r.t. high 64 bits of mul256_high
-    uint64x2_t tmp = vreinterpretq_u64_p128(
-        vmull_p64((poly64_t)vgetq_lane_u64(mul256_high, 1),
-                  (poly64_t)vgetq_lane_u64(modulus, 0)));
+    // Reduce w.r.t. high 64 bits of mul256_high (lane 1)
+    uint64x2_t tmp = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_high_u64(mul256_high)), mod_p64));
     mul256_low  = veorq_u64(mul256_low,
                              vcombine_u64(vcreate_u64(0), vget_low_u64(tmp)));
     mul256_high = veorq_u64(mul256_high,
                              vcombine_u64(vget_high_u64(tmp), vcreate_u64(0)));
 
-    // Reduce w.r.t. low 64 bits of mul256_high
-    tmp = vreinterpretq_u64_p128(
-        vmull_p64((poly64_t)vgetq_lane_u64(mul256_high, 0),
-                  (poly64_t)vgetq_lane_u64(modulus, 0)));
+    // Reduce w.r.t. low 64 bits of mul256_high (lane 0)
+    tmp = vreinterpretq_u64_p128(vmull_p64(
+        vreinterpret_p64_u64(vget_low_u64(mul256_high)), mod_p64));
     mul256_low = veorq_u64(mul256_low, tmp);
 
     return Gf128(mul256_low);
