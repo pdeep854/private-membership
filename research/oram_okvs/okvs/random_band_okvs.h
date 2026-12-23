@@ -22,6 +22,19 @@
 #elif defined(__aarch64__) || defined(_M_ARM64)
 #  include <arm_neon.h>
 #endif
+// MSVC does not define __builtin_ctzll; provide a cross-platform wrapper.
+// _BitScanForward64 is available on MSVC for both x64 and ARM64.
+#if defined(_MSC_VER)
+#  include <intrin.h>
+namespace {
+inline int okvs_ctz64(uint64_t x) {
+  unsigned long idx;
+  _BitScanForward64(&idx, x);
+  return static_cast<int>(idx);
+}
+}  // namespace
+#define __builtin_ctzll okvs_ctz64
+#endif
 #include <openssl/sha.h>
 
 #include <algorithm>
@@ -237,11 +250,22 @@ struct ValueTraits<std::array<uint8_t, N>> {
                        _mm_xor_si128(v_dst, v_src));
     }
 #elif defined(__aarch64__) || defined(_M_ARM64)
-    // ARM64: 16-byte XOR using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+    // ARM64: 4×16-byte unrolled NEON XOR (64 bytes/iter).
+    // NEON optimization (wos-optimizer): unrolled from 1×16 to 4×16 bytes
+    // per iteration; each chunk is independent so the OoO pipeline can issue
+    // 4 veorq_u8 / vld1q_u8 / vst1q_u8 triples simultaneously.
+    for (; i + 64 <= N; i += 64) {
+      uint8x16_t v0 = veorq_u8(vld1q_u8(dst + i),      vld1q_u8(src + i));
+      uint8x16_t v1 = veorq_u8(vld1q_u8(dst + i + 16), vld1q_u8(src + i + 16));
+      uint8x16_t v2 = veorq_u8(vld1q_u8(dst + i + 32), vld1q_u8(src + i + 32));
+      uint8x16_t v3 = veorq_u8(vld1q_u8(dst + i + 48), vld1q_u8(src + i + 48));
+      vst1q_u8(dst + i,      v0);
+      vst1q_u8(dst + i + 16, v1);
+      vst1q_u8(dst + i + 32, v2);
+      vst1q_u8(dst + i + 48, v3);
+    }
     for (; i + 16 <= N; i += 16) {
-      uint8x16_t v_dst = vld1q_u8(dst + i);
-      uint8x16_t v_src = vld1q_u8(src + i);
-      vst1q_u8(dst + i, veorq_u8(v_dst, v_src));
+      vst1q_u8(dst + i, veorq_u8(vld1q_u8(dst + i), vld1q_u8(src + i)));
     }
 #endif
     for (; i + 8 <= N; i += 8) {
@@ -306,11 +330,22 @@ struct ValueTraits<std::vector<uint8_t>> {
                        _mm_xor_si128(v_dst, v_src));
     }
 #elif defined(__aarch64__) || defined(_M_ARM64)
-    // ARM64: 16-byte XOR using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+    // ARM64: 4×16-byte unrolled NEON XOR (64 bytes/iter).
+    // NEON optimization (wos-optimizer): unrolled from 1×16 to 4×16 bytes
+    // per iteration; each chunk is independent so the OoO pipeline can issue
+    // 4 veorq_u8 / vld1q_u8 / vst1q_u8 triples simultaneously.
+    for (; i + 64 <= sz; i += 64) {
+      uint8x16_t v0 = veorq_u8(vld1q_u8(dst + i),      vld1q_u8(src + i));
+      uint8x16_t v1 = veorq_u8(vld1q_u8(dst + i + 16), vld1q_u8(src + i + 16));
+      uint8x16_t v2 = veorq_u8(vld1q_u8(dst + i + 32), vld1q_u8(src + i + 32));
+      uint8x16_t v3 = veorq_u8(vld1q_u8(dst + i + 48), vld1q_u8(src + i + 48));
+      vst1q_u8(dst + i,      v0);
+      vst1q_u8(dst + i + 16, v1);
+      vst1q_u8(dst + i + 32, v2);
+      vst1q_u8(dst + i + 48, v3);
+    }
     for (; i + 16 <= sz; i += 16) {
-      uint8x16_t v_dst = vld1q_u8(dst + i);
-      uint8x16_t v_src = vld1q_u8(src + i);
-      vst1q_u8(dst + i, veorq_u8(v_dst, v_src));
+      vst1q_u8(dst + i, veorq_u8(vld1q_u8(dst + i), vld1q_u8(src + i)));
     }
 #endif
     for (; i + 8 <= sz; i += 8) {
@@ -616,7 +651,35 @@ class RandomBandOkvs : public Okvs<Key, Value> {
         _mm_storeu_si128(reinterpret_cast<__m128i*>(dst_ptr + offset), acc);
       }
 #elif defined(__aarch64__) || defined(_M_ARM64)
-      // ARM64: 16-byte XOR accumulation using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+      // ARM64: 4×16-byte tiled NEON XOR accumulation (64 bytes/iter outer,
+      // inner loop walks all active entries XOR-ing 4 independent 128-bit
+      // accumulators simultaneously).
+      //
+      // NEON optimization (wos-optimizer): unrolled from 1×16-byte to
+      // 4×16-byte (64-byte) tiles to match the bandwidth of the NEON
+      // load/XOR pipeline.  The 4 accumulators (acc0..acc3) are independent,
+      // so the OoO pipeline can issue 4 vld1q_u8 / veorq_u8 pairs per
+      // active-entry iteration.  Mirrors the AVX2 128-byte tile pattern
+      // above but constrained to the NEON 128-bit lane width.
+      for (; offset + 64 <= sz; offset += 64) {
+        uint8x16_t acc0 = vdupq_n_u8(0);
+        uint8x16_t acc1 = vdupq_n_u8(0);
+        uint8x16_t acc2 = vdupq_n_u8(0);
+        uint8x16_t acc3 = vdupq_n_u8(0);
+        for (size_t i = 0; i < num_active; ++i) {
+          const uint8_t* src = reinterpret_cast<const uint8_t*>(
+                                   table[active_indices[i]].data()) +
+                               offset;
+          acc0 = veorq_u8(acc0, vld1q_u8(src));
+          acc1 = veorq_u8(acc1, vld1q_u8(src + 16));
+          acc2 = veorq_u8(acc2, vld1q_u8(src + 32));
+          acc3 = veorq_u8(acc3, vld1q_u8(src + 48));
+        }
+        vst1q_u8(dst_ptr + offset,      acc0);
+        vst1q_u8(dst_ptr + offset + 16, acc1);
+        vst1q_u8(dst_ptr + offset + 32, acc2);
+        vst1q_u8(dst_ptr + offset + 48, acc3);
+      }
       for (; offset + 16 <= sz; offset += 16) {
         uint8x16_t acc = vdupq_n_u8(0);
         for (size_t i = 0; i < num_active; ++i) {
