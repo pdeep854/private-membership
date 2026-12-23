@@ -86,11 +86,28 @@ inline void AddInPlace(Value& dst, const Value& src) {
                        _mm_xor_si128(v_dst, v_src));
     }
 #elif defined(__aarch64__) || defined(_M_ARM64)
-    // ARM64: 16-byte XOR using NEON vld1q_u8 / veorq_u8 / vst1q_u8.
+    // ARM64: 4×16-byte unrolled NEON XOR loop (64 bytes/iteration).
+    // NEON optimization (wos-optimizer): unrolled from 1×16 to 4×16 bytes
+    // per iteration to reduce loop overhead and expose 4-way ILP on the
+    // veorq_u8 / vld1q_u8 / vst1q_u8 pipeline (each 16-byte chunk is
+    // independent of the others within the same iteration).
+    for (; i + 64 <= sz; i += 64) {
+      uint8x16_t v0 = veorq_u8(vld1q_u8(dst_ptr + i),
+                                vld1q_u8(src_ptr + i));
+      uint8x16_t v1 = veorq_u8(vld1q_u8(dst_ptr + i + 16),
+                                vld1q_u8(src_ptr + i + 16));
+      uint8x16_t v2 = veorq_u8(vld1q_u8(dst_ptr + i + 32),
+                                vld1q_u8(src_ptr + i + 32));
+      uint8x16_t v3 = veorq_u8(vld1q_u8(dst_ptr + i + 48),
+                                vld1q_u8(src_ptr + i + 48));
+      vst1q_u8(dst_ptr + i,      v0);
+      vst1q_u8(dst_ptr + i + 16, v1);
+      vst1q_u8(dst_ptr + i + 32, v2);
+      vst1q_u8(dst_ptr + i + 48, v3);
+    }
     for (; i + 16 <= sz; i += 16) {
-      uint8x16_t v_dst = vld1q_u8(dst_ptr + i);
-      uint8x16_t v_src = vld1q_u8(src_ptr + i);
-      vst1q_u8(dst_ptr + i, veorq_u8(v_dst, v_src));
+      vst1q_u8(dst_ptr + i,
+               veorq_u8(vld1q_u8(dst_ptr + i), vld1q_u8(src_ptr + i)));
     }
 #endif
     for (; i + 8 <= sz; i += 8) {
