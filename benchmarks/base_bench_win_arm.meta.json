@@ -1,0 +1,125 @@
+{
+  "cpu": "Snapdragon(R) X Elite - X1E78100 - Qualcomm(R) Oryon(TM) CPU",
+  "hostArchProcess": "AMD64",
+  "hostArchOS": "ARM 64-bit Processor",
+  "osBuild": "26100",
+  "osCaption": "Microsoft Windows 11 Enterprise",
+  "branch": "arm64-port",
+  "commitHash": "182de25cb0e550efed1abe70fce04144db6b7762",
+  "timestamp": "2026-12-23T00:00:00Z",
+  "buildConfig": "Release",
+  "targetPlatform": "ARM64",
+  "toolchain": {
+    "cl": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\arm64\\cl.exe",
+    "msvcVersion": "14.51.36231",
+    "dumpbin": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Tools\\MSVC\\14.51.36231\\bin\\Hostx64\\x64\\dumpbin.exe"
+  },
+  "testRunner": "Bazel (bazelisk)",
+  "testCommand": "bazelisk test --config=arm64_windows //private_membership/...",
+  "executionStatus": "skipped",
+  "executionReason": "Host process reports AMD64 (git bash / x64 emulation); toolchain state hostArch=AMD64; ARM64 test execution deferred to native ARM64 session",
+  "note": "Underlying hardware is ARM64 (Snapdragon X Elite). Tests can be run in a native ARM64 PowerShell/cmd session on this machine.",
+  "benchmarkBinariesBuilt": false,
+  "benchmarkNote": "No benchmark binaries under //private_membership/...; Google Benchmark targets exist in research/oram_okvs/ but were not part of the ARM64 build scope",
+  "testBinariesVerified": {
+    "total": 19,
+    "aa64Count": 19,
+    "binaries": [
+      {
+        "name": "client_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\client\\client_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "example.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\example\\example.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "server_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\server\\server_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "context_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\context_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "encoding_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\encoding_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "padding_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\padding_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "prng_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\batch\\cpp\\prng_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "aes_ctr_256_no_auth_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\aes_ctr_256_no_auth_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "aes_ctr_256_with_fixed_iv_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\aes_ctr_256_with_fixed_iv_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "aes_gcm_256_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\aes_gcm_256_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "crypto_utils_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\crypto_utils_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "encrypted_bucket_id_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\encrypted_bucket_id_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "hashed_bucket_id_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\hashed_bucket_id_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "id_utils_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\id_utils_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "oprf_utils_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\oprf_utils_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "rlwe_id_utils_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\rlwe_id_utils_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "utils_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\internal\\utils_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "private_membership_rlwe_client_regression_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\client\\cpp\\private_membership_rlwe_client_regression_test.exe",
+        "arch": "AA64 (ARM64)"
+      },
+      {
+        "name": "pir_client_test.exe",
+        "path": "bazel-bin\\private_membership\\rlwe\\v2\\crypto\\pir\\client\\pir_client_test.exe",
+        "arch": "AA64 (ARM64)"
+      }
+    ]
+  }
+}

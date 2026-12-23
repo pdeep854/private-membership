@@ -1,0 +1,60 @@
+Benchmark placeholder — ARM64 tests not executed on this host
+=============================================================
+
+Host architecture (process): AMD64 (x64 emulation detected via PROCESSOR_ARCHITECTURE)
+OS architecture (WMI):        ARM 64-bit Processor (Windows 11 Enterprise, Build 26100)
+CPU:                          Snapdragon(R) X Elite - X1E78100 - Qualcomm(R) Oryon(TM) CPU
+
+NOTE: The host process reports AMD64 (git bash / x64 emulation). The underlying hardware
+is ARM64 (Snapdragon X Elite). The parent build agent classified this as an AMD64 host
+per toolchain state (wos-toolchain.json hostArch: AMD64), so test execution was skipped.
+If running directly on a native ARM64 session (ARM64 PowerShell / cmd), tests CAN run.
+
+No benchmark binaries were built under //private_membership/... — all benchmark sources
+reside under research/oram_okvs/ (Google Benchmark targets), which are out of scope for
+the //private_membership/... test target set and were not part of the ARM64 build.
+
+Test binaries confirmed AA64 (all 19): see base_bench_win_arm.meta.json
+
+=== Exact native ARM64 rerun commands ===
+
+Prerequisite: Run the following from a native ARM64 session (e.g., ARM64 PowerShell or
+ARM64 cmd.exe) on a Windows 11 ARM64 device with Bazel/bazelisk on PATH.
+
+  cd C:\src\wos-porter\private-membership
+
+  # Run all tests in //private_membership/...
+  bazelisk test --config=arm64_windows //private_membership/... --test_output=all
+
+  # Run individual test targets (useful for isolating failures):
+  bazelisk test --config=arm64_windows //private_membership/rlwe/batch/cpp/client:client_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/batch/cpp/server:server_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/batch/cpp:context_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/batch/cpp:encoding_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/batch/cpp:padding_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/batch/cpp:prng_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:aes_ctr_256_no_auth_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:aes_ctr_256_with_fixed_iv_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:aes_gcm_256_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:crypto_utils_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:encrypted_bucket_id_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:hashed_bucket_id_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:id_utils_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:oprf_utils_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:rlwe_id_utils_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp/internal:utils_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/client/cpp:private_membership_rlwe_client_regression_test
+  bazelisk test --config=arm64_windows //private_membership/rlwe/v2/crypto/pir/client:pir_client_test
+
+  # Run example binary directly after build:
+  bazel-bin\private_membership\rlwe\batch\cpp\example\example.exe
+
+=== Research benchmarks (out of scope for //private_membership/...) ===
+  To build and run Google Benchmark targets in research/:
+  bazelisk build --config=arm64_windows //research/oram_okvs/okvs:gf128_benchmark
+  bazelisk build --config=arm64_windows //research/oram_okvs/okvs:random_band_okvs_benchmark
+  bazelisk build --config=arm64_windows //research/oram_okvs/okvs:polynomial_okvs_benchmark
+  bazelisk build --config=arm64_windows //research/oram_okvs/okvs:rb_okvs_benchmark
+  bazelisk build --config=arm64_windows //research/oram_okvs/oram/lat:latoram_benchmark
+  bazelisk build --config=arm64_windows //research/oram_okvs/pir:onion_pir_benchmark
+  # Then run each .exe with --benchmark_format=json > base_bench_win_arm.json
